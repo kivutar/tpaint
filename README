@@ -1,0 +1,4 @@
+A pixel editor for 9front that keeps to a console's colours (Sega Master System, Mega Drive) and writes its palette file; images are Plan 9 images. AI-generated with Claude.
+
+usage: tpaint [-m sms|md] [-p palette] [-s wxh] file
+install: mk install, or mk install BIN=$home/bin/$objtype
