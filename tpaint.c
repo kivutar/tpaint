@@ -25,6 +25,7 @@ struct Mach {
 
 struct Undo {
 	uchar	*pix;
+	int	wid, ht;
 	uchar	pal[Ncol][3];
 };
 
@@ -250,6 +251,8 @@ pushundo(void)
 	u = &undo[nundo++];
 	u->pix = emalloc(wid*ht);
 	memmove(u->pix, pix, wid*ht);
+	u->wid = wid;
+	u->ht = ht;
 	memmove(u->pal, pal, sizeof pal);
 }
 
@@ -264,6 +267,8 @@ popundo(void)
 	u = &undo[--nundo];
 	free(pix);
 	pix = u->pix;
+	wid = u->wid;
+	ht = u->ht;
 	memmove(pal, u->pal, sizeof pal);
 	for(i = 0; i < Ncol; i++)
 		setink(i);
@@ -533,8 +538,10 @@ key(Rune k)
 		drawpanel();
 		break;
 	case 'u':
-		if(popundo())
+		if(popundo()){
+			clamporg();
 			redraw();
+		}
 		break;
 	case 'g':
 		grid = !grid;
@@ -575,7 +582,45 @@ key(Rune k)
 	}
 }
 
-char *items[] = {"write", "undo", "zoom in", "zoom out", "grid", "exit", nil};
+/* new pixels take the colour of slot 0 */
+void
+resize(int w, int h)
+{
+	uchar *p;
+	int x, y;
+
+	pushundo();
+	p = emalloc(w*h);
+	for(y = 0; y < h && y < ht; y++)
+		for(x = 0; x < w && x < wid; x++)
+			p[y*w + x] = pix[y*wid + x];
+	free(pix);
+	pix = p;
+	wid = w;
+	ht = h;
+	dirty = 1;
+	clamporg();
+	redraw();
+}
+
+void
+menusize(Mouse *m)
+{
+	char buf[256], *e;
+	int w, h;
+
+	snprint(buf, sizeof buf, "%dx%d", wid, ht);
+	if(eenter("size", buf, sizeof buf, m) <= 0)
+		return;
+	w = strtol(buf, &e, 10);
+	if(*e++ != 'x' || w <= 0 || (h = strtol(e, nil, 10)) <= 0){
+		status("bad size");
+		drawpanel();
+	}else
+		resize(w, h);
+}
+
+char *items[] = {"write", "undo", "size", "zoom in", "zoom out", "grid", "exit", nil};
 Menu menu = {items};
 
 void
@@ -587,8 +632,10 @@ mouse(Mouse *m)
 	int i;
 
 	if(m->buttons & 4){
-		if((i = emenuhit(3, m, &menu)) >= 0)
-			key("wu+-gq"[i]);
+		if((i = emenuhit(3, m, &menu)) == 2)
+			menusize(m);
+		else if(i >= 0)
+			key("wu +-gq"[i]);
 		obut = 0;
 		return;
 	}
