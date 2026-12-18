@@ -11,6 +11,13 @@ enum {
 	Pad = 4,
 };
 
+enum {
+	Pen,
+	Fill,
+	Box,
+	Frame,
+};
+
 typedef struct Mach Mach;
 typedef struct Undo Undo;
 
@@ -71,6 +78,9 @@ uchar *pix;
 uchar pal[Ncol][3];
 int npal;
 int cur;
+int tool;
+char *tools[] = {"pen", "fill", "box", "frame"};
+char toolkeys[] = "pfbr";
 Image *ink[Ncol], *back, *gridc;
 int zoom, grid = 1;
 Point org;
@@ -496,6 +506,53 @@ paint(Point a, Point b)
 }
 
 void
+fill(Point p)
+{
+	Point *s;
+	int n, o;
+
+	if(p.x < 0 || p.y < 0 || p.x >= wid || p.y >= ht)
+		return;
+	o = pix[p.y*wid + p.x];
+	if(o == cur)
+		return;
+	s = emalloc((4*wid*ht + 1) * sizeof s[0]);
+	n = 0;
+	s[n++] = p;
+	while(n > 0){
+		p = s[--n];
+		if(p.x < 0 || p.y < 0 || p.x >= wid || p.y >= ht || pix[p.y*wid + p.x] != o)
+			continue;
+		pix[p.y*wid + p.x] = cur;
+		s[n++] = Pt(p.x+1, p.y);
+		s[n++] = Pt(p.x-1, p.y);
+		s[n++] = Pt(p.x, p.y+1);
+		s[n++] = Pt(p.x, p.y-1);
+	}
+	free(s);
+	dirty = 1;
+	drawcanvas();
+}
+
+/* draws on the image as it was when the button went down */
+void
+rect(Point a, Point b, int full)
+{
+	Rectangle r;
+	int x, y;
+
+	memmove(pix, undo[nundo-1].pix, wid*ht);
+	r = canonrect(Rpt(a, b));
+	for(y = r.min.y; y <= r.max.y; y++)
+		for(x = r.min.x; x <= r.max.x; x++)
+			if(x >= 0 && y >= 0 && x < wid && y < ht
+			&& (full || x == r.min.x || x == r.max.x || y == r.min.y || y == r.max.y))
+				pix[y*wid + x] = cur;
+	dirty = 1;
+	drawcanvas();
+}
+
+void
 pick(Point p)
 {
 	if(p.x < 0 || p.y < 0 || p.x >= wid || p.y >= ht)
@@ -546,6 +603,14 @@ key(Rune k)
 	case 'g':
 		grid = !grid;
 		redraw();
+		break;
+	case 'p':
+	case 'f':
+	case 'b':
+	case 'r':
+		tool = strchr(toolkeys, k) - toolkeys;
+		status("%s", tools[tool]);
+		drawpanel();
 		break;
 	case '+':
 	case '=':
@@ -620,22 +685,22 @@ menusize(Mouse *m)
 		resize(w, h);
 }
 
-char *items[] = {"write", "undo", "size", "zoom in", "zoom out", "grid", "exit", nil};
+char *items[] = {"pen", "fill", "box", "frame", "write", "undo", "size", "zoom in", "zoom out", "grid", "exit", nil};
 Menu menu = {items};
 
 void
 mouse(Mouse *m)
 {
 	static int obut;
-	static Point last;
+	static Point last, start;
 	Point p;
 	int i;
 
 	if(m->buttons & 4){
-		if((i = emenuhit(3, m, &menu)) == 2)
+		if((i = emenuhit(3, m, &menu)) == 6)
 			menusize(m);
 		else if(i >= 0)
-			key("wu +-gq"[i]);
+			key("pfbrwu +-gq"[i]);
 		obut = 0;
 		return;
 	}
@@ -644,9 +709,14 @@ mouse(Mouse *m)
 		if(ptinrect(m->xy, canvasr)){
 			if((obut & 1) == 0){
 				pushundo();
-				last = p;
+				start = last = p;
+				if(tool == Fill)
+					fill(p);
 			}
-			paint(last, p);
+			if(tool == Pen)
+				paint(last, p);
+			else if(tool == Box || tool == Frame)
+				rect(start, p, tool == Box);
 			last = p;
 		}else if((obut & 1) == 0)
 			panel(m->xy);
